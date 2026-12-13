@@ -14,7 +14,7 @@ lemonfiber reaches Prowlarr through the adapter this repository holds, which
 speaks lemonfiber's `indexer.search` contract in front of it: a Rust crate built
 on the core's adapter kit and on
 [adapter-kit-servarr](https://github.com/lemonfiber/adapter-kit-servarr), into the
-image `ghcr.io/lemonfiber/prowlarr-adapter`, published from every commit on `main`
+image `ghcr.io/lemonfiber-plugins/prowlarr`, published from every commit on `main`
 and from each tag the release train cuts. lemonfiber mints the key
 Prowlarr answers its API to, hands it to Prowlarr as `PROWLARR__AUTH__APIKEY` and to the
 adapter in its `upstream.json`, and to nothing else.
