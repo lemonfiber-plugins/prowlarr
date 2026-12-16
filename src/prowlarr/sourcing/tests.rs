@@ -31,6 +31,7 @@ fn indexer(dry_run: bool) -> TorznabIndexer {
         api_key: "the-sources-key".to_owned(),
         categories: vec![2000, 5000],
         tag: "lemonfiber-source".to_owned(),
+        rekey: false,
     }
 }
 
@@ -186,6 +187,39 @@ async fn an_indexer_held_as_it_was_given_is_unchanged_and_not_written() {
     let added = prowlarr(&fake).add_indexer(&indexer(false)).await;
 
     assert_eq!(added.ok(), Some(IndexerAdded::Unchanged));
+    assert!(written(&fake).is_empty());
+}
+
+#[tokio::test]
+async fn an_indexer_held_as_it_was_given_is_rekeyed_where_asked_and_answered_changed() {
+    let fake = holding(&held(NAMED, "Torznab", &[4], "/torznab/api"));
+    let rekeyed = TorznabIndexer {
+        rekey: true,
+        ..indexer(false)
+    };
+
+    let added = prowlarr(&fake).add_indexer(&rekeyed).await;
+
+    assert_eq!(added.ok(), Some(IndexerAdded::Changed));
+    let write = the_write(&fake);
+    assert!(matches!(&write, Some((Method::Put, _, _))), "{write:?}");
+    let body = &write.map(|(_, _, body)| body).unwrap_or_default();
+    assert_eq!(told(body, "apiKey"), Some("the-sources-key"));
+    assert_eq!(told(body, "baseUrl"), Some("http://trackarr:7337"));
+    assert_eq!(told(body, "apiPath"), Some("/torznab/api"));
+}
+
+#[tokio::test]
+async fn a_rehearsed_rekey_writes_nothing_and_answers_changed() {
+    let fake = holding(&held(NAMED, "Torznab", &[4], "/torznab/api"));
+    let rekeyed = TorznabIndexer {
+        rekey: true,
+        ..indexer(true)
+    };
+
+    let added = prowlarr(&fake).add_indexer(&rekeyed).await;
+
+    assert_eq!(added.ok(), Some(IndexerAdded::Changed));
     assert!(written(&fake).is_empty());
 }
 

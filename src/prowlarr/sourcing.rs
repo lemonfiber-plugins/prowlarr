@@ -2,7 +2,8 @@
 //! owns, and the Torznab feed Prowlarr serves for each enabled torrent indexer.
 //!
 //! Prowlarr answers an indexer's key masked, so an indexer whose address it already
-//! holds as it was given is answered unchanged and its key is not told again.
+//! holds as it was given is answered unchanged and its key is not told again, unless the
+//! core asks for `rekey`, which writes the key over the one it holds.
 
 use async_trait::async_trait;
 use lemonfiber_ports::http::Method;
@@ -158,7 +159,7 @@ impl AddsIndexers for Prowlarr {
                 one.name, one.implementation
             )));
         }
-        if one.told(BASE_URL) == Some(base) && one.told(API_PATH) == Some(path) {
+        if !indexer.rekey && one.told(BASE_URL) == Some(base) && one.told(API_PATH) == Some(path) {
             return Ok(IndexerAdded::Unchanged);
         }
         if !indexer.dry_run {

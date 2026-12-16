@@ -43,7 +43,7 @@ reaches     = ""
 asks_for    = "Nothing beyond this machine. It answers lemonfiber's indexer.search contract by calling Prowlarr, beside it, with the key lemonfiber minted for it."
 config_path = "/config"
 listens     = 8080
-speaks      = ["indexer.search@1.3"]
+speaks      = ["indexer.search@1.4"]
 fronts      = "prowlarr"
 provides    = ["indexer.search"]
 upstream    = { api_key = { secret = "upstream-key" } }
