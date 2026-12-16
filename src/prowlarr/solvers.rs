@@ -8,17 +8,11 @@ use lemonfiber_ports::service::{Failure, KnownSolver, Protocol, SolverAt, Solver
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::Prowlarr;
+use super::{Prowlarr, Tag, TAGS, THE_TAGS};
 
 const PROXIES: &str = "/indexerproxy";
 
-const TAGS: &str = "/tag";
-
 const THE_PROXIES: &str = "the indexer proxies";
-
-const THE_TAGS: &str = "the tags";
-
-const A_TAG: &str = "the tag it made could not be read";
 
 const HOST: &str = "host";
 
@@ -51,12 +45,6 @@ struct ProxyField {
     name: String,
     #[serde(default)]
     value: Value,
-}
-
-#[derive(Deserialize)]
-struct Tag {
-    id: i64,
-    label: String,
 }
 
 impl ProxyResource {
@@ -115,26 +103,6 @@ impl Solvers for Prowlarr {
         self.servarr
             .done(Method::Post, PROXIES, Some(body.to_string()))
             .await
-    }
-}
-
-impl Prowlarr {
-    async fn tagged(&self, label: &str) -> Result<i64, Failure> {
-        let tags: Vec<Tag> = self.servarr.read(TAGS, THE_TAGS).await?;
-        if let Some(tag) = tags.into_iter().find(|tag| tag.label == label) {
-            return Ok(tag.id);
-        }
-        let response = self
-            .servarr
-            .ask(
-                Method::Post,
-                TAGS,
-                Some(serde_json::json!({ "label": label }).to_string()),
-            )
-            .await?;
-        let endpoint = self.servarr.endpoint();
-        endpoint.expect_success(&response)?;
-        endpoint.decode::<Tag>(&response, A_TAG).map(|tag| tag.id)
     }
 }
 
