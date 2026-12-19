@@ -88,6 +88,12 @@ each       = true
 
 [[ask]]
 service    = "prowlarr"
+capability = "indexer.source"
+native     = "torznab"
+each       = true
+
+[[ask]]
+service    = "prowlarr"
 capability = "indexer.proxy"
 native     = "flaresolverr"
 
