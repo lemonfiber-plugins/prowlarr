@@ -19,6 +19,13 @@ and from each tag the release train cuts. lemonfiber mints the key
 Prowlarr answers its API to, hands it to Prowlarr as `PROWLARR__AUTH__APIKEY` and to the
 adapter in its `upstream.json`, and to nothing else.
 
+Prowlarr's analytics are off on every install. As Prowlarr ships it, its errors are
+reported to `sentry.servarr.com`, its web interface reports there too and loads a script
+from `piwik.sonarr.tv`, and its update checks say whether it was used in the last month.
+The manifest sets `PROWLARR__LOG__ANALYTICSENABLED` to `False` in Prowlarr's environment,
+which it reads before its `config.xml`, so an `AnalyticsEnabled` of `True` there does not
+hold, and neither does turning analytics on in Prowlarr's own settings.
+
 ## What is here
 
 | Path | What it is |
