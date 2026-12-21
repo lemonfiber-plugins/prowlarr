@@ -1,0 +1,13 @@
+{
+  "port": 443,
+  "tls": true,
+  "headers": {},
+  "answers": [
+    {
+      "method": "GET",
+      "path": "/master/12",
+      "status": 200,
+      "body": []
+    }
+  ]
+}

@@ -22,8 +22,10 @@ listens     = 9696
 health      = { kind = "http", path = "/ping", timeout_s = 60 }
 criticality = "core"
 memory_mib  = 200
-reaches     = "the indexers you configured"
-asks_for    = "Runs the searches everything else asks for, and reads each indexer's capabilities and remaining allowance, authenticating with the keys you gave it."
+stand_ins   = { "indexers.prowlarr.com" = "stand-ins/indexers.prowlarr.com.json", "prowlarr.servarr.com" = "stand-ins/prowlarr.servarr.com.json" }
+trusts      = "/etc/ssl/certs/ca-certificates.crt"
+reaches     = "the indexers you configured; indexers.prowlarr.com for the definitions that say how each indexer is searched, all of them when it starts and once a day and their list when it checks its own health or shows you what you can add, naming an indexer only where it holds no definition for it; and prowlarr.servarr.com when it starts, every six hours, and when you save its general settings or open its updates, for updates, notices and the time, sending its version and branch, the system, processor and .NET version it runs on, and which kind of database it keeps"
+asks_for    = "Runs the searches everything else asks for, and reads each indexer's capabilities and remaining allowance, authenticating with the keys you gave it. It also fetches the definitions its indexers are searched by, and asks whether a newer Prowlarr is out."
 takes_data  = true
 user_mode   = "puid-env"
 native      = "servarr"
@@ -31,6 +33,7 @@ replaces    = "prowlarr"
 
 [service.env]
 PROWLARR__AUTH__APIKEY = { secret = "upstream-key" }
+PROWLARR__LOG__ANALYTICSENABLED = "False"
 
 [[service]]
 id          = "prowlarr-adapter"
@@ -43,7 +46,7 @@ reaches     = ""
 asks_for    = "Nothing beyond this machine. It answers lemonfiber's indexer.search contract by calling Prowlarr, beside it, with the key lemonfiber minted for it."
 config_path = "/config"
 listens     = 8080
-speaks      = ["indexer.search@1.4"]
+speaks      = ["indexer.search@1.5"]
 fronts      = "prowlarr"
 provides    = ["indexer.search"]
 upstream    = { api_key = { secret = "upstream-key" } }

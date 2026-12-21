@@ -1,0 +1,10 @@
+{
+  "recorded_from": "lscr.io/linuxserver/prowlarr@sha256:6660787a99b2e58203539583663c973b48979fc00ff2cb78dc0ea17429e1f6ef",
+  "note": "A rehearsed removal asked of a fresh Prowlarr, which holds no indexer by that name, so there is none to take out and nothing is written.",
+  "request": {"method": "POST", "path": "/lemonfiber/indexer.search/v1/remove_indexer", "accept": "application/json"},
+  "response": {
+    "status": 200,
+    "headers": {"content-type": "application/json"},
+    "json": "absent"
+  }
+}
