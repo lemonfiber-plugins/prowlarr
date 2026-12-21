@@ -3,7 +3,8 @@ use std::sync::Arc;
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{
-    AddsIndexers, Failure, Feeding, IndexerAdded, TorznabFeed, TorznabIndexer,
+    AddsIndexers, Failure, Feeding, IndexerAdded, IndexerProtocol, IndexerRemoval, IndexerRemoved,
+    RemovesIndexers, TorznabFeed, TorznabIndexer,
 };
 use serde_json::{json, Value};
 
@@ -32,6 +33,23 @@ fn indexer(dry_run: bool) -> TorznabIndexer {
         categories: vec![2000, 5000],
         tag: "lemonfiber-source".to_owned(),
         rekey: false,
+        protocol: IndexerProtocol::Torrent,
+    }
+}
+
+fn usenet(dry_run: bool) -> TorznabIndexer {
+    TorznabIndexer {
+        url: "http://trackarr:7337/api".to_owned(),
+        protocol: IndexerProtocol::Usenet,
+        ..indexer(dry_run)
+    }
+}
+
+fn removal(dry_run: bool) -> IndexerRemoval {
+    IndexerRemoval {
+        dry_run,
+        name: NAMED.to_owned(),
+        tag: "lemonfiber-source".to_owned(),
     }
 }
 
@@ -61,6 +79,7 @@ fn holding(indexers: &str) -> Arc<Fake> {
             Answer::reply(200, indexers.to_owned()),
         ),
         (Method::Put, "/indexer/7", Answer::reply(202, "{}")),
+        (Method::Delete, "/indexer/7", Answer::reply(200, "")),
         (Method::Post, "/indexer", Answer::reply(201, "{}")),
         (Method::Get, "/tag", Answer::reply(200, TAGS)),
         (Method::Get, "/appprofile", Answer::reply(200, PROFILES)),
@@ -146,6 +165,141 @@ async fn a_new_indexer_is_added_under_the_tag_and_the_first_app_profile() {
     assert_eq!(told(body, "baseUrl"), Some("http://trackarr:7337"));
     assert_eq!(told(body, "apiPath"), Some("/torznab/api"));
     assert_eq!(told(body, "apiKey"), Some("the-sources-key"));
+}
+
+#[tokio::test]
+async fn a_usenet_indexer_is_added_as_a_newznab_one() {
+    let fake = holding("[]");
+
+    let added = prowlarr(&fake).add_indexer(&usenet(false)).await;
+
+    assert_eq!(added.ok(), Some(IndexerAdded::Added));
+    let write = the_write(&fake);
+    assert!(matches!(&write, Some((Method::Post, _, _))), "{write:?}");
+    let body = &write.map(|(_, _, body)| body).unwrap_or_default();
+    assert_eq!(body.get("implementation"), Some(&json!("Newznab")));
+    assert_eq!(body.get("configContract"), Some(&json!("NewznabSettings")));
+    assert_eq!(body.get("protocol"), Some(&json!("usenet")));
+    assert_eq!(body.get("tags"), Some(&json!([4])));
+    assert_eq!(told(body, "baseUrl"), Some("http://trackarr:7337"));
+    assert_eq!(told(body, "apiPath"), Some("/api"));
+    assert_eq!(told(body, "apiKey"), Some("the-sources-key"));
+}
+
+#[tokio::test]
+async fn a_torrent_indexer_is_added_as_a_torznab_one() {
+    let fake = holding("[]");
+
+    prowlarr(&fake).add_indexer(&indexer(false)).await.ok();
+
+    let body = &the_write(&fake)
+        .map(|(_, _, body)| body)
+        .unwrap_or_default();
+    assert_eq!(body.get("configContract"), Some(&json!("TorznabSettings")));
+    assert_eq!(body.get("protocol"), Some(&json!("torrent")));
+}
+
+#[tokio::test]
+async fn an_indexer_held_under_the_other_protocol_is_refused() {
+    let torznab = holding(&held(NAMED, "Torznab", &[4], "/api"));
+    let newznab = holding(&held(NAMED, "Newznab", &[4], "/api"));
+
+    let usenet_over_torznab = prowlarr(&torznab).add_indexer(&usenet(false)).await;
+    let torrent_over_newznab = prowlarr(&newznab).add_indexer(&indexer(false)).await;
+
+    assert!(
+        matches!(&usenet_over_torznab, Err(Failure::Refused { detail, .. })
+            if detail.contains("as a Torznab indexer") && detail.contains("into a Newznab one")),
+        "{usenet_over_torznab:?}"
+    );
+    assert!(
+        matches!(&torrent_over_newznab, Err(Failure::Refused { detail, .. })
+            if detail.contains("as a Newznab indexer") && detail.contains("into a Torznab one")),
+        "{torrent_over_newznab:?}"
+    );
+    assert!(written(&torznab).is_empty() && written(&newznab).is_empty());
+}
+
+#[tokio::test]
+async fn a_usenet_indexer_held_as_it_was_given_is_unchanged() {
+    let fake = holding(&held(NAMED, "Newznab", &[4], "/api"));
+
+    let added = prowlarr(&fake).add_indexer(&usenet(false)).await;
+
+    assert_eq!(added.ok(), Some(IndexerAdded::Unchanged));
+    assert!(written(&fake).is_empty());
+}
+
+#[tokio::test]
+async fn an_indexer_under_the_tag_is_removed_by_its_id() {
+    let fake = holding(&held(
+        "LEMONFIBER: Sourcing/Trackarr",
+        "Torznab",
+        &[4],
+        "/api",
+    ));
+
+    let removed = prowlarr(&fake).remove_indexer(&removal(false)).await;
+
+    assert_eq!(removed.ok(), Some(IndexerRemoved::Removed));
+    let write = the_write(&fake);
+    assert!(
+        matches!(&write, Some((Method::Delete, url, _)) if url.ends_with("/api/v1/indexer/7")),
+        "{write:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_rehearsed_removal_writes_nothing_and_says_it_would_remove() {
+    let fake = holding(&held(NAMED, "Newznab", &[4], "/api"));
+
+    let removed = prowlarr(&fake).remove_indexer(&removal(true)).await;
+
+    assert_eq!(removed.ok(), Some(IndexerRemoved::Removed));
+    assert!(written(&fake).is_empty());
+}
+
+#[tokio::test]
+async fn an_indexer_by_that_name_without_the_tag_is_not_removed() {
+    let fake = holding(&held(NAMED, "Torznab", &[1], "/api"));
+
+    let removed = prowlarr(&fake).remove_indexer(&removal(false)).await;
+
+    assert_eq!(removed.ok(), Some(IndexerRemoved::Untagged));
+    assert!(written(&fake).is_empty());
+}
+
+#[tokio::test]
+async fn a_name_prowlarr_does_not_hold_is_absent_and_asks_for_no_tags() {
+    let fake = holding(&held("Nyaa", "Cardigann", &[4], "/api"));
+
+    let removed = prowlarr(&fake).remove_indexer(&removal(false)).await;
+
+    assert_eq!(removed.ok(), Some(IndexerRemoved::Absent));
+    assert_eq!(
+        fake.requests()
+            .iter()
+            .map(|request| request.url.clone())
+            .collect::<Vec<_>>(),
+        ["http://prowlarr:9696/api/v1/indexer"]
+    );
+}
+
+#[tokio::test]
+async fn a_removal_prowlarr_refuses_is_its_failure() {
+    let fake = Fake::by_route(vec![
+        (
+            Method::Get,
+            "/indexer",
+            Answer::reply(200, held(NAMED, "Torznab", &[4], "/api")),
+        ),
+        (Method::Get, "/tag", Answer::reply(200, TAGS)),
+        (Method::Delete, "/indexer/7", Answer::reply(500, "{}")),
+    ]);
+
+    let removed = prowlarr(&fake).remove_indexer(&removal(false)).await;
+
+    assert!(removed.is_err(), "{removed:?}");
 }
 
 #[tokio::test]

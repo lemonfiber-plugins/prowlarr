@@ -1,5 +1,6 @@
-//! The Torznab indexers Prowlarr is handed, each kept by its name under the tag the core
-//! owns, and the Torznab feed Prowlarr serves for each enabled torrent indexer.
+//! The indexers Prowlarr is handed, a torrent one held as Torznab and a Usenet one as
+//! Newznab, each kept by its name under the tag the core owns and taken back out by it,
+//! and the Torznab feed Prowlarr serves for each enabled torrent indexer.
 //!
 //! Prowlarr answers an indexer's key masked, so an indexer whose address it already
 //! holds as it was given is answered unchanged and its key is not told again, unless the
@@ -8,7 +9,8 @@
 use async_trait::async_trait;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{
-    AddsIndexers, Failure, Feeding, IndexerAdded, TorznabFeed, TorznabIndexer,
+    AddsIndexers, Failure, Feeding, IndexerAdded, IndexerProtocol, IndexerRemoval, IndexerRemoved,
+    RemovesIndexers, TorznabFeed, TorznabIndexer,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -23,11 +25,24 @@ const PROFILES: &str = "/appprofile";
 
 const THE_PROFILES: &str = "the app profiles";
 
-const IMPLEMENTATION: &str = "Torznab";
+/// How Prowlarr holds an indexer of one protocol.
+struct Kind {
+    implementation: &'static str,
+    config_contract: &'static str,
+    protocol: &'static str,
+}
 
-const CONFIG_CONTRACT: &str = "TorznabSettings";
+const TORZNAB: Kind = Kind {
+    implementation: "Torznab",
+    config_contract: "TorznabSettings",
+    protocol: "torrent",
+};
 
-const TORRENT: &str = "torrent";
+const NEWZNAB: Kind = Kind {
+    implementation: "Newznab",
+    config_contract: "NewznabSettings",
+    protocol: "usenet",
+};
 
 const BASE_URL: &str = "baseUrl";
 
@@ -75,7 +90,20 @@ struct Profile {
     id: i64,
 }
 
+impl Kind {
+    const fn of(protocol: IndexerProtocol) -> &'static Self {
+        match protocol {
+            IndexerProtocol::Torrent => &TORZNAB,
+            IndexerProtocol::Usenet => &NEWZNAB,
+        }
+    }
+}
+
 impl Held {
+    fn at(&self) -> String {
+        format!("{INDEXERS}/{}", self.id)
+    }
+
     fn told(&self, name: &str) -> Option<&str> {
         self.fields
             .iter()
@@ -117,7 +145,7 @@ impl Feeding for Prowlarr {
         let api_key = self.servarr.key()?;
         Ok(held
             .into_iter()
-            .filter(|one| one.enable && one.protocol == TORRENT)
+            .filter(|one| one.enable && one.protocol == TORZNAB.protocol)
             .map(|one| TorznabFeed {
                 url: self.servarr.endpoint().url(&format!("/{}{API}", one.id)),
                 name: one.name,
@@ -130,33 +158,26 @@ impl Feeding for Prowlarr {
 #[async_trait]
 impl AddsIndexers for Prowlarr {
     async fn add_indexer(&self, indexer: &TorznabIndexer) -> Result<IndexerAdded, Failure> {
+        let kind = Kind::of(indexer.protocol);
         let (base, path) = split(&indexer.url).ok_or_else(|| {
             self.servarr.endpoint().refused(&format!(
-                "{} is not an address Prowlarr asks a Torznab API at",
-                indexer.url
+                "{} is not an address Prowlarr asks a {} API at",
+                indexer.url, kind.implementation
             ))
         })?;
-        let held: Vec<Held> = self.servarr.read(INDEXERS, THE_INDEXERS).await?;
-        let Some(mut one) = held
-            .into_iter()
-            .find(|one| one.name.eq_ignore_ascii_case(&indexer.name))
-        else {
+        let Some(mut one) = self.named(&indexer.name).await? else {
             if !indexer.dry_run {
-                self.add(indexer, base, path).await?;
+                self.add(indexer, kind, base, path).await?;
             }
             return Ok(IndexerAdded::Added);
         };
-        let tags: Vec<Tag> = self.servarr.read(TAGS, THE_TAGS).await?;
-        if !tags
-            .iter()
-            .any(|tag| tag.label == indexer.tag && one.tags.contains(&tag.id))
-        {
+        if !self.carries(&one, &indexer.tag).await? {
             return Ok(IndexerAdded::Untagged);
         }
-        if one.implementation != IMPLEMENTATION {
+        if one.implementation != kind.implementation {
             return Err(self.servarr.endpoint().refused(&format!(
-                "Prowlarr holds {} as a {} indexer, which it does not turn into a Torznab one",
-                one.name, one.implementation
+                "Prowlarr holds {} as a {} indexer, which it does not turn into a {} one",
+                one.name, one.implementation, kind.implementation
             )));
         }
         if !indexer.rekey && one.told(BASE_URL) == Some(base) && one.told(API_PATH) == Some(path) {
@@ -167,19 +188,51 @@ impl AddsIndexers for Prowlarr {
             one.tell(API_PATH, path);
             one.tell(API_KEY, &indexer.api_key);
             self.servarr
-                .done(
-                    Method::Put,
-                    &format!("{INDEXERS}/{}", one.id),
-                    Some(json!(one).to_string()),
-                )
+                .done(Method::Put, &one.at(), Some(json!(one).to_string()))
                 .await?;
         }
         Ok(IndexerAdded::Changed)
     }
 }
 
+#[async_trait]
+impl RemovesIndexers for Prowlarr {
+    async fn remove_indexer(&self, removal: &IndexerRemoval) -> Result<IndexerRemoved, Failure> {
+        let Some(one) = self.named(&removal.name).await? else {
+            return Ok(IndexerRemoved::Absent);
+        };
+        if !self.carries(&one, &removal.tag).await? {
+            return Ok(IndexerRemoved::Untagged);
+        }
+        if !removal.dry_run {
+            self.servarr.done(Method::Delete, &one.at(), None).await?;
+        }
+        Ok(IndexerRemoved::Removed)
+    }
+}
+
 impl Prowlarr {
-    async fn add(&self, indexer: &TorznabIndexer, base: &str, path: &str) -> Result<(), Failure> {
+    async fn named(&self, name: &str) -> Result<Option<Held>, Failure> {
+        let held: Vec<Held> = self.servarr.read(INDEXERS, THE_INDEXERS).await?;
+        Ok(held
+            .into_iter()
+            .find(|one| one.name.eq_ignore_ascii_case(name)))
+    }
+
+    async fn carries(&self, one: &Held, label: &str) -> Result<bool, Failure> {
+        let tags: Vec<Tag> = self.servarr.read(TAGS, THE_TAGS).await?;
+        Ok(tags
+            .iter()
+            .any(|tag| tag.label == label && one.tags.contains(&tag.id)))
+    }
+
+    async fn add(
+        &self,
+        indexer: &TorznabIndexer,
+        kind: &Kind,
+        base: &str,
+        path: &str,
+    ) -> Result<(), Failure> {
         let profiles: Vec<Profile> = self.servarr.read(PROFILES, THE_PROFILES).await?;
         let profile = profiles
             .iter()
@@ -189,9 +242,9 @@ impl Prowlarr {
         let tag = self.tagged(&indexer.tag).await?;
         let body = json!({
             "name": indexer.name,
-            "implementation": IMPLEMENTATION,
-            "configContract": CONFIG_CONTRACT,
-            "protocol": TORRENT,
+            "implementation": kind.implementation,
+            "configContract": kind.config_contract,
+            "protocol": kind.protocol,
             "appProfileId": profile,
             "enable": true,
             "priority": PRIORITY,

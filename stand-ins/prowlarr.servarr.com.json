@@ -1,0 +1,21 @@
+{
+  "port": 443,
+  "tls": true,
+  "headers": {},
+  "answers": [
+    {
+      "method": "GET",
+      "path": "/v1/update/master",
+      "status": 200,
+      "body": {
+        "available": false
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/notification",
+      "status": 200,
+      "body": []
+    }
+  ]
+}

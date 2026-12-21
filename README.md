@@ -25,6 +25,7 @@ adapter in its `upstream.json`, and to nothing else.
 | --- | --- |
 | `plugin.toml` | The part's manifest |
 | `recordings/prowlarr/` | The responses its proofs are held to |
+| `stand-ins/` | What the hosts Prowlarr reaches outside the stack answer while it is recorded |
 | `src/` | The adapter |
 | `conformance/indexer.search@1/` | The adapter's answer to each conformance case, in front of the pinned Prowlarr |
 | `Dockerfile` | The adapter's image |
