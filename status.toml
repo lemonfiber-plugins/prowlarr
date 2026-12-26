@@ -9,7 +9,7 @@
 # and embedding this plugin in the default bundle are the core's.
 
 requirement = [
-  { id = "F14-R6", state = "partial", evidence = ["src/adapter.rs", "tests/conformance.rs::every_case_of_every_contract_spoken_is_recorded_and_read_as_the_core_reads_it"] },
+  { id = "F14-R6", state = "partial", evidence = ["src/adapter.rs", "tests/conformance.rs::every_case_the_manifest_declares_passes_the_judge_the_core_reads_recordings_with"] },
   { id = "F14-R13", state = "partial", evidence = ["src/adapter.rs", "tests/conformance.rs::the_adapter_names_the_release_and_digest_its_recordings_were_taken_from"] },
   { id = "F14-R15", state = "partial", evidence = ["Cargo.toml", "Dockerfile", ".github/workflows/release.yml"] },
   { id = "F14-R27", state = "partial", evidence = ["Dockerfile", ".github/workflows/adapter.yml"] },
@@ -20,4 +20,5 @@ requirement = [
   { id = "ARCH-R934", state = "done", evidence = ["src/prowlarr/sourcing.rs", "src/prowlarr/sourcing/tests.rs::a_usenet_indexer_is_added_as_a_newznab_one", "src/prowlarr/sourcing/tests.rs::a_torrent_indexer_is_added_as_a_torznab_one", "src/prowlarr/sourcing/tests.rs::an_indexer_held_under_the_other_protocol_is_refused", "src/prowlarr/sourcing/tests.rs::a_usenet_indexer_held_as_it_was_given_is_unchanged", "conformance/indexer.search@1/add_indexer-answers.json"] },
   { id = "ARCH-R935", state = "done", evidence = ["src/prowlarr/sourcing.rs", "src/prowlarr/sourcing/tests.rs::an_indexer_under_the_tag_is_removed_by_its_id", "src/prowlarr/sourcing/tests.rs::a_rehearsed_removal_writes_nothing_and_says_it_would_remove", "src/prowlarr/sourcing/tests.rs::an_indexer_by_that_name_without_the_tag_is_not_removed", "src/prowlarr/sourcing/tests.rs::a_name_prowlarr_does_not_hold_is_absent_and_asks_for_no_tags", "conformance/indexer.search@1/remove_indexer-answers.json"] },
   { id = "ARCH-R508", state = "done", evidence = ["src/adapter.rs", "src/adapter/tests.rs::it_speaks_the_indexer_contract_and_names_the_release_its_recordings_were_taken_from", "tests/conformance.rs::the_adapter_says_it_speaks_each_contract_exactly_as_the_manifest_names_it"] },
+  { id = "ARCH-R988", state = "partial", evidence = ["tests/conformance.rs::every_case_the_manifest_declares_passes_the_judge_the_core_reads_recordings_with", "tests/conformance.rs::the_adapter_says_it_speaks_each_contract_exactly_as_the_manifest_names_it"] },
 ]
