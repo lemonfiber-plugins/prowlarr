@@ -58,7 +58,7 @@ async fn answered(
 #[test]
 fn it_speaks_the_indexer_contract_and_names_the_release_its_recordings_were_taken_from() {
     let said = about();
-    assert_eq!(said.speaks, ["indexer.search@1"]);
+    assert_eq!(said.speaks, ["indexer.search@1.5"]);
     assert_eq!(said.upstream, UPSTREAM);
     assert_eq!(
         said.releases

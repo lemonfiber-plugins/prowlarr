@@ -16,13 +16,15 @@ pub const UPSTREAM: &str = "Prowlarr";
 
 include!(concat!(env!("OUT_DIR"), "/fronted.rs"));
 
-/// What this adapter says it is: the contract it speaks and the release it supports.
+/// What this adapter says it is: the contract it speaks, as `plugin.toml` names it, and the
+/// release it supports.
 #[must_use]
 pub fn about() -> About {
     About {
-        speaks: vec![lemonfiber_contract::spoken(
+        speaks: vec![lemonfiber_contract::spoken_at(
             indexer::search::CAPABILITY,
             indexer::search::MAJOR,
+            lemonfiber_ports::service::PROTOCOL_AND_REMOVAL_FROM,
         )],
         upstream: UPSTREAM.to_owned(),
         releases: vec![Release {
