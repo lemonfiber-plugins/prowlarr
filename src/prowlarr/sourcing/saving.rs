@@ -6,19 +6,23 @@
 //! objection, is added disabled, which it does not search, and then enabled with
 //! `forceSave`. One it added and could not enable is taken back out. Any other objection,
 //! alone or beside that one, stands.
+//!
+//! The disabled one is added at [`UNFINISHED`], a path no source is given, and told its own
+//! as it is enabled, so one left between the two is known from one the operator disabled.
 
 use adapter_kit_servarr::client::API_KEY_HEADER;
 use lemonfiber_ports::http::{Method, Request, Response, JSON};
-use lemonfiber_ports::service::Failure;
+use lemonfiber_ports::service::{Failure, TorznabIndexer};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{Held, API_KEY, INDEXERS};
+use super::{Held, API_KEY, API_PATH, INDEXERS};
 use crate::prowlarr::{Prowlarr, API_VERSION};
 
 const CONTENT_TYPE: &str = "Content-Type";
 
-const ENABLE: &str = "enable";
+/// The path of the API of an indexer added disabled and not enabled yet.
+pub(super) const UNFINISHED: &str = "/lemonfiber-unfinished";
 
 const FORCED: &str = "?forceSave=true";
 
@@ -47,28 +51,26 @@ struct Unsaved {
 }
 
 impl Prowlarr {
-    /// Add the indexer `given` describes, keyed with `api_key`.
+    /// Add `indexer`, whose API is at `path`, as `given` describes it at a path and enabled
+    /// or not.
     pub(super) async fn added(
         &self,
-        name: &str,
-        api_key: &str,
-        mut given: Value,
+        indexer: &TorznabIndexer,
+        path: &str,
+        given: impl Fn(&str, bool) -> Value + Send + Sync,
     ) -> Result<(), Failure> {
-        match self.saved(Method::Post, INDEXERS, &given).await {
+        match self.saved(Method::Post, INDEXERS, &given(path, true)).await {
             Ok(_) => return Ok(()),
             Err(unsaved) if !unsaved.no_release => return Err(unsaved.why),
             Err(_) => {}
         }
-        if let Some(enable) = given.get_mut(ENABLE) {
-            *enable = json!(false);
-        }
         let added = self
-            .saved(Method::Post, INDEXERS, &given)
+            .saved(Method::Post, INDEXERS, &given(UNFINISHED, false))
             .await
             .map_err(|unsaved| unsaved.why)?;
-        match self.enabled(&added, api_key).await {
+        match self.enabled(&added, path, &indexer.api_key).await {
             Ok(()) => Ok(()),
-            Err(why) => Err(self.withdrawn(name, why).await),
+            Err(why) => Err(self.withdrawn(&indexer.name, why).await),
         }
     }
 
@@ -86,10 +88,12 @@ impl Prowlarr {
         saved.map(drop).map_err(|unsaved| unsaved.why)
     }
 
-    /// Enable the disabled indexer Prowlarr answered in `added`, over its objection.
-    async fn enabled(&self, added: &Response, api_key: &str) -> Result<(), Failure> {
+    /// Enable the disabled indexer Prowlarr answered in `added`, its API at `path`, over
+    /// Prowlarr's objection.
+    async fn enabled(&self, added: &Response, path: &str, api_key: &str) -> Result<(), Failure> {
         let mut one: Held = self.servarr.endpoint().decode(added, THE_ADDED)?;
         one.enable = true;
+        one.tell(API_PATH, path);
         one.tell(API_KEY, api_key);
         self.saved(Method::Put, &format!("{}{FORCED}", one.at()), &json!(one))
             .await

@@ -6,6 +6,7 @@ use lemonfiber_ports::service::{AddsIndexers, Failure, IndexerAdded, TorznabInde
 use serde_json::{json, Value};
 
 use super::super::tests::{held, indexer, prowlarr, told, written, NAMED, PROFILES, TAGS};
+use super::UNFINISHED;
 
 /// Prowlarr's objection to an indexer that answers with no release.
 const EMPTY: &str = "Query successful, but no results were returned from your indexer. This may \
@@ -34,9 +35,16 @@ fn objecting(messages: &[&str]) -> Answer {
     Answer::reply(400, json!(objections).to_string())
 }
 
-/// Prowlarr's answer to one indexer it holds, enabled where `enabled`.
+/// Prowlarr's answer to one indexer it holds, enabled where `enabled`, and otherwise as it
+/// was added to be finished.
 fn one(enabled: bool) -> String {
-    let listed = held(NAMED, "Torznab", &[4], "/torznab/api");
+    let path = if enabled { "/torznab/api" } else { UNFINISHED };
+    one_at(path, enabled)
+}
+
+/// Prowlarr's answer to one indexer it holds at `path`, enabled where `enabled`.
+fn one_at(path: &str, enabled: bool) -> String {
+    let listed = held(NAMED, "Torznab", &[4], path);
     let mut one = serde_json::from_str::<Vec<Value>>(&listed)
         .unwrap_or_default()
         .pop()
@@ -75,13 +83,19 @@ fn nothing_then_the_added() -> Vec<Answer> {
 /// A Prowlarr holding the indexer at another address, answering `plain` to a plain change
 /// and `forced` to a forced one.
 fn changing(plain: Answer, forced: Answer) -> Arc<Fake> {
+    holding(&one_at("/api", true), plain, forced)
+}
+
+/// A Prowlarr holding `one`, answering `plain` to a plain change and `forced` to a forced
+/// one.
+fn holding(one: &str, plain: Answer, forced: Answer) -> Arc<Fake> {
     Fake::by_route_in_turn(vec![
         (Method::Put, FORCED, vec![forced]),
         (Method::Put, "/indexer/7", vec![plain]),
         (
             Method::Get,
             "/indexer",
-            vec![Answer::reply(200, held(NAMED, "Torznab", &[4], "/api"))],
+            vec![Answer::reply(200, format!("[{one}]"))],
         ),
         (Method::Get, "/tag", vec![Answer::reply(200, TAGS)]),
     ])
@@ -154,9 +168,92 @@ async fn an_indexer_holding_no_release_yet_is_added_disabled_and_then_enabled_by
         .collect();
     for body in &bodies {
         assert_eq!(told(body, "apiKey"), Some("the-sources-key"), "{body}");
-        assert_eq!(told(body, "apiPath"), Some("/torznab/api"), "{body}");
         assert_eq!(body.get("tags"), Some(&json!([4])), "{body}");
         assert_eq!(body.get("appProfileId"), Some(&json!(1)), "{body}");
+    }
+}
+
+#[tokio::test]
+async fn an_indexer_added_disabled_is_at_no_sources_path_until_it_is_enabled() {
+    let fake = adding(
+        vec![objecting(&[EMPTY]), Answer::reply(201, one(false))],
+        Answer::reply(202, "{}"),
+        Answer::Silent,
+        nothing_then_the_added(),
+    );
+
+    prowlarr(&fake).add_indexer(&indexer(false)).await.ok();
+
+    let paths: Vec<Option<String>> = written(&fake)
+        .iter()
+        .map(|(_, _, body)| told(body, "apiPath").map(str::to_owned))
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            Some("/torznab/api".to_owned()),
+            Some(UNFINISHED.to_owned()),
+            Some("/torznab/api".to_owned()),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_indexer_left_unfinished_is_finished_whether_or_not_it_is_rekeyed() {
+    for rekey in [false, true] {
+        for (plain, writing) in [(Answer::reply(202, "{}"), 1), (objecting(&[EMPTY]), 2)] {
+            let fake = holding(&one(false), plain, Answer::reply(202, "{}"));
+            let asked = TorznabIndexer {
+                rekey,
+                ..indexer(false)
+            };
+
+            let added = prowlarr(&fake).add_indexer(&asked).await;
+
+            assert_eq!(added.ok(), Some(IndexerAdded::Changed), "{rekey}");
+            let writes = written(&fake);
+            assert_eq!(writes.len(), writing, "{rekey}: {writes:?}");
+            for (method, _, body) in &writes {
+                assert_eq!(*method, Method::Put);
+                assert_eq!(body.get("enable"), Some(&json!(true)), "{body}");
+                assert_eq!(told(body, "baseUrl"), Some("http://trackarr:7337"));
+                assert_eq!(told(body, "apiPath"), Some("/torznab/api"));
+                assert_eq!(told(body, "apiKey"), Some("the-sources-key"));
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_rehearsal_leaves_an_unfinished_indexer_as_it_is_and_says_it_would_change_it() {
+    let fake = holding(&one(false), Answer::Silent, Answer::Silent);
+
+    let added = prowlarr(&fake).add_indexer(&indexer(true)).await;
+
+    assert_eq!(added.ok(), Some(IndexerAdded::Changed));
+    assert!(written(&fake).is_empty());
+}
+
+#[tokio::test]
+async fn an_indexer_the_operator_disabled_stays_disabled_as_its_key_or_address_changes() {
+    for (path, rekey) in [("/torznab/api", true), ("/api", false), ("/api", true)] {
+        let fake = holding(
+            &one_at(path, false),
+            Answer::reply(202, "{}"),
+            Answer::Silent,
+        );
+        let asked = TorznabIndexer {
+            rekey,
+            ..indexer(false)
+        };
+
+        let added = prowlarr(&fake).add_indexer(&asked).await;
+
+        assert_eq!(added.ok(), Some(IndexerAdded::Changed), "{path} {rekey}");
+        assert_eq!(
+            writes(&fake),
+            [written_as(Method::Put, "/indexer/7", Some(false))]
+        );
     }
 }
 

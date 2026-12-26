@@ -20,6 +20,8 @@ use super::{Prowlarr, Tag, TAGS, THE_TAGS};
 
 mod saving;
 
+use saving::UNFINISHED;
+
 const INDEXERS: &str = "/indexer";
 
 const THE_INDEXERS: &str = "the indexers";
@@ -187,6 +189,9 @@ impl AddsIndexers for Prowlarr {
             return Ok(IndexerAdded::Unchanged);
         }
         if !indexer.dry_run {
+            if one.told(API_PATH) == Some(UNFINISHED) {
+                one.enable = true;
+            }
             one.tell(BASE_URL, base);
             one.tell(API_PATH, path);
             one.tell(API_KEY, &indexer.api_key);
@@ -241,22 +246,24 @@ impl Prowlarr {
             .min()
             .ok_or_else(|| self.servarr.endpoint().refused(NO_PROFILE))?;
         let tag = self.tagged(&indexer.tag).await?;
-        let body = json!({
-            "name": indexer.name,
-            "implementation": kind.implementation,
-            "configContract": kind.config_contract,
-            "protocol": kind.protocol,
-            "appProfileId": profile,
-            "enable": true,
-            "priority": PRIORITY,
-            "fields": [
-                { "name": BASE_URL, "value": base },
-                { "name": API_PATH, "value": path },
-                { "name": API_KEY, "value": indexer.api_key },
-            ],
-            "tags": [tag],
-        });
-        self.added(&indexer.name, &indexer.api_key, body).await
+        let given = |path: &str, enable: bool| {
+            json!({
+                "name": indexer.name,
+                "implementation": kind.implementation,
+                "configContract": kind.config_contract,
+                "protocol": kind.protocol,
+                "appProfileId": profile,
+                "enable": enable,
+                "priority": PRIORITY,
+                "fields": [
+                    { "name": BASE_URL, "value": base },
+                    { "name": API_PATH, "value": path },
+                    { "name": API_KEY, "value": indexer.api_key },
+                ],
+                "tags": [tag],
+            })
+        };
+        self.added(indexer, path, given).await
     }
 }
 
