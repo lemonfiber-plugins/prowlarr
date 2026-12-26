@@ -4,7 +4,8 @@
 //!
 //! Prowlarr answers an indexer's key masked, so an indexer whose address it already
 //! holds as it was given is answered unchanged and its key is not told again, unless the
-//! core asks for `rekey`, which writes the key over the one it holds.
+//! core asks for `rekey`, which writes the key over the one it holds. One that answers
+//! with no release yet is held all the same (`saving`).
 
 use async_trait::async_trait;
 use lemonfiber_ports::http::Method;
@@ -16,6 +17,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use super::{Prowlarr, Tag, TAGS, THE_TAGS};
+
+mod saving;
+
+use saving::UNFINISHED;
 
 const INDEXERS: &str = "/indexer";
 
@@ -184,12 +189,13 @@ impl AddsIndexers for Prowlarr {
             return Ok(IndexerAdded::Unchanged);
         }
         if !indexer.dry_run {
+            if one.told(API_PATH) == Some(UNFINISHED) {
+                one.enable = true;
+            }
             one.tell(BASE_URL, base);
             one.tell(API_PATH, path);
             one.tell(API_KEY, &indexer.api_key);
-            self.servarr
-                .done(Method::Put, &one.at(), Some(json!(one).to_string()))
-                .await?;
+            self.changed(&one).await?;
         }
         Ok(IndexerAdded::Changed)
     }
@@ -240,24 +246,24 @@ impl Prowlarr {
             .min()
             .ok_or_else(|| self.servarr.endpoint().refused(NO_PROFILE))?;
         let tag = self.tagged(&indexer.tag).await?;
-        let body = json!({
-            "name": indexer.name,
-            "implementation": kind.implementation,
-            "configContract": kind.config_contract,
-            "protocol": kind.protocol,
-            "appProfileId": profile,
-            "enable": true,
-            "priority": PRIORITY,
-            "fields": [
-                { "name": BASE_URL, "value": base },
-                { "name": API_PATH, "value": path },
-                { "name": API_KEY, "value": indexer.api_key },
-            ],
-            "tags": [tag],
-        });
-        self.servarr
-            .done(Method::Post, INDEXERS, Some(body.to_string()))
-            .await
+        let given = |path: &str, enable: bool| {
+            json!({
+                "name": indexer.name,
+                "implementation": kind.implementation,
+                "configContract": kind.config_contract,
+                "protocol": kind.protocol,
+                "appProfileId": profile,
+                "enable": enable,
+                "priority": PRIORITY,
+                "fields": [
+                    { "name": BASE_URL, "value": base },
+                    { "name": API_PATH, "value": path },
+                    { "name": API_KEY, "value": indexer.api_key },
+                ],
+                "tags": [tag],
+            })
+        };
+        self.added(indexer, path, given).await
     }
 }
 

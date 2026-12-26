@@ -10,13 +10,13 @@ use serde_json::{json, Value};
 
 use super::{split, Prowlarr};
 
-const TAGS: &str = r#"[{"id":1,"label":"movies"},{"id":4,"label":"lemonfiber-source"}]"#;
+pub(super) const TAGS: &str = r#"[{"id":1,"label":"movies"},{"id":4,"label":"lemonfiber-source"}]"#;
 
-const PROFILES: &str = r#"[{"id":3,"name":"Automatic"},{"id":1,"name":"Standard"}]"#;
+pub(super) const PROFILES: &str = r#"[{"id":3,"name":"Automatic"},{"id":1,"name":"Standard"}]"#;
 
-const NAMED: &str = "lemonfiber: sourcing/trackarr";
+pub(super) const NAMED: &str = "lemonfiber: sourcing/trackarr";
 
-fn prowlarr(fake: &Arc<Fake>) -> Prowlarr {
+pub(super) fn prowlarr(fake: &Arc<Fake>) -> Prowlarr {
     Prowlarr::new(
         fake.clone(),
         "http://prowlarr:9696",
@@ -24,7 +24,7 @@ fn prowlarr(fake: &Arc<Fake>) -> Prowlarr {
     )
 }
 
-fn indexer(dry_run: bool) -> TorznabIndexer {
+pub(super) fn indexer(dry_run: bool) -> TorznabIndexer {
     TorznabIndexer {
         dry_run,
         name: NAMED.to_owned(),
@@ -53,7 +53,7 @@ fn removal(dry_run: bool) -> IndexerRemoval {
     }
 }
 
-fn held(name: &str, implementation: &str, tags: &[i64], path: &str) -> String {
+pub(super) fn held(name: &str, implementation: &str, tags: &[i64], path: &str) -> String {
     json!([{
         "id": 7,
         "name": name,
@@ -86,7 +86,7 @@ fn holding(indexers: &str) -> Arc<Fake> {
     ])
 }
 
-fn written(fake: &Fake) -> Vec<(Method, String, Value)> {
+pub(super) fn written(fake: &Fake) -> Vec<(Method, String, Value)> {
     fake.requests()
         .into_iter()
         .filter(|request| request.method != Method::Get)
@@ -108,7 +108,7 @@ fn the_write(fake: &Fake) -> Option<(Method, String, Value)> {
     (writes.len() == 1).then(|| writes.remove(0))
 }
 
-fn told<'a>(body: &'a Value, name: &str) -> Option<&'a str> {
+pub(super) fn told<'a>(body: &'a Value, name: &str) -> Option<&'a str> {
     body.get("fields")?
         .as_array()?
         .iter()
