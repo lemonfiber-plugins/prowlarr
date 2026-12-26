@@ -4,7 +4,8 @@
 //!
 //! Prowlarr answers an indexer's key masked, so an indexer whose address it already
 //! holds as it was given is answered unchanged and its key is not told again, unless the
-//! core asks for `rekey`, which writes the key over the one it holds.
+//! core asks for `rekey`, which writes the key over the one it holds. One that answers
+//! with no release yet is held all the same (`saving`).
 
 use async_trait::async_trait;
 use lemonfiber_ports::http::Method;
@@ -16,6 +17,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use super::{Prowlarr, Tag, TAGS, THE_TAGS};
+
+mod saving;
 
 const INDEXERS: &str = "/indexer";
 
@@ -187,9 +190,7 @@ impl AddsIndexers for Prowlarr {
             one.tell(BASE_URL, base);
             one.tell(API_PATH, path);
             one.tell(API_KEY, &indexer.api_key);
-            self.servarr
-                .done(Method::Put, &one.at(), Some(json!(one).to_string()))
-                .await?;
+            self.changed(&one).await?;
         }
         Ok(IndexerAdded::Changed)
     }
@@ -255,9 +256,7 @@ impl Prowlarr {
             ],
             "tags": [tag],
         });
-        self.servarr
-            .done(Method::Post, INDEXERS, Some(body.to_string()))
-            .await
+        self.added(&indexer.name, &indexer.api_key, body).await
     }
 }
 
